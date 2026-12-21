@@ -1,0 +1,17 @@
+{
+  "name": "game-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WebSocket server for the multiplayer Tết games: rooms, lobby, clock and results, with one module per game.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "sync-track": "cp ${TET2027_DIR:-../tet2027}/public/games/cho-bo-ve-que/track.json tracks/cho-bo-ve-que.json"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

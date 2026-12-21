@@ -1,0 +1,37 @@
+{
+  "name": "Phố về làng",
+  "note": "Metres on the ground: x to the right, z forward at the start. `points` is the road's centre line, smoothed with a uniform Catmull-Rom spline and resampled every metre; every `s` below is a distance along it. `d` is a sideways offset from the centre line, positive to the right. Vehicles keep right. The browser game and the race server read this same file.",
+  "points": [[0, -40], [0, 0], [0, 140], [2, 260], [0, 330], [25, 385], [80, 410], [170, 418], [260, 440], [340, 425], [430, 445], [520, 430], [590, 440], [640, 470], [660, 530], [650, 620], [680, 700], [670, 790], [700, 860], [740, 920], [750, 1010], [745, 1080], [748, 1150], [756, 1215]],
+  "road": { "half": 4, "lane": 2 },
+  "start": { "s": 50, "grid": [[0, 1.2], [-4, 2.8], [-8, 1.2], [-12, 2.8], [-16, 1.2], [-20, 2.8], [-24, 1.2], [-28, 2.8]] },
+  "finish": 1690,"dyke":{"from":575,"to":1010,"ramp":45,"height":3,"note":"picture only: the road climbs onto the dyke; the race stays flat"},
+  "sections": [
+    { "from": 0, "to": 400, "kind": "pho", "name": "Phố chợ hoa", "edge": 6.5 },
+    { "from": 400, "to": 1050, "kind": "de", "name": "Đường đê", "edge": 6 },
+    { "from": 1050, "to": 1900, "kind": "lang", "name": "Đường làng", "edge": 8 }
+  ],
+  "lights": [
+    { "s": 220, "name": "Ngã tư Chợ Hoa", "green": 9, "yellow": 2, "red": 12 },
+    { "s": 545, "name": "Ngã ba Đầu Đê", "green": 10, "yellow": 2, "red": 7 },
+    { "s": 1610, "name": "Ngã tư Cổng Làng", "green": 8, "yellow": 2, "red": 8 }
+  ],
+  "shortcuts": [
+    { "name": "Ngõ chợ hoa", "note": "Boxes in (s, d) a rider may also be in. No fine for the light it passes, but the cross street still has traffic.",
+      "zones": [
+        { "s": [147, 156], "d": [6.5, 25.6], "dir": "across" },
+        { "s": [147, 303], "d": [21.6, 25.6], "dir": "along" },
+        { "s": [294, 303], "d": [6.5, 25.6], "dir": "across" }
+      ],
+      "map": [[151.5, 3], [151.5, 23.6], [298.5, 23.6], [298.5, 3]] },
+    { "name": "Bờ ruộng", "note": "A line on the ground, [x, z], rounded with the same spline as the road when `smooth`: `half` metres of firm bank each side, paddy mud out to `soft`. It winds across the paddies inside the corner and passes the light at Đầu Đê without a fine.",
+      "path": [[4.5, 339], [20, 349], [42, 351], [62, 364], [86, 369], [108, 385], [134, 393], [162.2, 414.4]], "smooth": true, "half": 1.8, "soft": 6.5 }
+  ],
+  "ramps": [{ "s": 470, "d": 3.45, "w": 1 }, { "s": 700, "d": 3.45, "w": 1 }, { "s": 905, "d": 3.45, "w": 1 }, { "s": 1348, "d": 3.45, "w": 1 }, { "s": 1655, "d": 3.45, "w": 1 }],
+  "cows": [770, 1255],
+  "walkers": [84, 118, 335],
+  "chickens": [1125, 1300, 1455, 1570],
+  "bumps": [1190, 1370, 1510],
+  "potholes": [[660, 1.6], [730, -1.4], [800, 2.2], [875, 0.6], [920, -2.4], [980, 1.8], [1250, -1.2], [1440, 2.0]],
+  "fine": 10,
+  "heart": 0.2
+}

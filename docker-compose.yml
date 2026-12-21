@@ -1,0 +1,11 @@
+#   docker compose up -d --build
+services:
+  games:
+    image: ${GAMES_IMAGE:-game-server:local}
+    build: .
+    ports:
+      - "127.0.0.1:${GAMES_PORT:-8020}:8020"     # nginx reaches it here; never published to the internet
+    environment:
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://tet2027.site}
+      MAX_CONNECTIONS: ${MAX_CONNECTIONS:-500}
+    restart: unless-stopped
