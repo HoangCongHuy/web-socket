@@ -5,7 +5,7 @@ một tiến trình, phòng chơi giữ trong RAM, không lưu gì xuống đĩa
 
 - **Lõi** (`src/core/`, `src/server.js`): kết nối, phòng chơi, ghép phòng, phòng chờ, đồng hồ, kết quả. Không biết gì về game.
 - **Mỗi game là một mô-đun** trong `src/games/`, khai báo ở `src/games/index.js`. Địa chỉ socket là `/ws/<id game>`.
-- Hiện có: `cho-bo-ve-que` (đua xe chở bồ về quê).
+- Hiện có: `cho-bo-ve-que` (đua xe chở bồ về quê), `keo-co` (kéo co Đội Đào với Đội Mai).
 
 ## Chạy
 
@@ -42,6 +42,10 @@ Container chỉ mở cổng trên `127.0.0.1:8020`. nginx chuyển tiếp `/ws/`
 giống nhau, nếu không đèn và vạch đích lệch nhau giữa trình duyệt và server. Sau khi sửa đường đua bên trang web, chạy
 `npm run sync-track` (mặc định tìm `../tet2027`, đổi bằng `TET2027_DIR`) rồi dựng lại image.
 
+Tương tự, `src/games/keo-co/sim.js` (luật kéo co) là bản sao của `public/games/keo-co/sim.js` bên `tet2027`: trình duyệt
+chạy file đó khi chơi với máy, server chạy bản sao khi chơi online. Sửa luật thì sửa bên trang web, chạy
+`npm run sync-keo-co` rồi dựng lại image; `npm test` báo lỗi khi hai file khác nhau.
+
 ## Giao thức chung
 
 Mỗi tin nhắn là một đối tượng JSON, trường `t` là loại tin. Tối đa 2 KB một tin và 60 tin mỗi giây.
@@ -70,7 +74,7 @@ Tạo `src/games/<id>.js` rồi thêm vào `src/games/index.js`:
 
 ```js
 export default {
-  id: 'keo-co',
+  id: 'o-an-quan',
   minPlayers: 2, maxPlayers: 8,
   lobbySeconds: 15,        // từ lúc người đầu tiên vào đến lúc bắt đầu
   countdownMs: 3000,       // từ tin 'start' đến thời điểm 0 của game
@@ -116,3 +120,29 @@ Luật server áp dụng (`RULES` trong `src/games/cho-bo-ve-que.js`):
   ở đèn mà đường tắt đó vòng qua.
 - Cuộc đua kết thúc khi mọi xe đã về, hoặc 60 giây sau xe đầu tiên, hoặc sau 8 phút. Xe chưa về ghi "chưa về đích".
 - ❤️ do trình duyệt báo (server chỉ giới hạn 0–100), nên người chơi sửa code vẫn gian lận được phần này.
+
+## Kéo co `keo-co`
+
+Đội Đào (`a`, kéo khăn về phía −x) đấu Đội Mai (`b`). Server chơi cả trận: trình duyệt chỉ gửi lần bấm, mọi thứ còn lại
+(lực kéo, nhịp trống, thể lực, bùa, máy kéo thay, thắng thua, danh hiệu) nằm trong `src/games/keo-co/sim.js`. Mỗi đội
+3–4 người; thiếu người thì máy (id âm) vào thay, kể cả khi có người rời giữa trận. Vào phòng một mình vẫn chơi được.
+
+| Hướng | Tin | Ý nghĩa |
+| --- | --- | --- |
+| → server | `join.profile = { team }` | `'a'`, `'b'`, hoặc `''` để server xếp. Đội đã đủ 4 thì sang đội kia |
+| → server | `{ t:'pull', at }` | Một lần kéo; `at` là giờ game (giây) lúc bấm theo đồng hồ đã đồng bộ, server chỉ nhận lùi tối đa 0,35 giây |
+| → server | `{ t:'cast' }` | Tung bùa khi đã nạp đầy |
+| → server | `{ t:'emo', e }` | Biểu cảm trên đầu (0–3), tối đa một cái mỗi 1,2 giây |
+| ← server | `start: { team:[{ id, name, team, bot, slot }] }` | Đội hình hai bên, kể cả máy; `slot` 0 đứng gần khăn nhất |
+| ← server | `{ t:'snap', at, x, s, p, fx, ev }` | 20 lần mỗi giây: vị trí khăn (m), chuỗi "đồng lòng" của hai đội, từng người `[id, lực×10, thể lực %, bùa %, chuỗi chuẩn, bùa đang cầm, số lần kéo mod 256, lần kéo gần nhất + 1]`, bùa đang hiệu lực `[bùa, đội, người tung, giây còn lại]`, sự kiện (`cast`, `sync`, `emo`, `end`) |
+| ← server | `result: { winner, x, time, rows:[{ id, name, team, bot, pulls, perfect, best, casts, work, title }] }` | `winner` rỗng là hoà; `rows` xếp theo công sức |
+
+Luật chính (`RULES`, `SKILLS` trong `sim.js`):
+
+- Trống điểm mỗi 0,64 giây. Kéo lệch nhịp dưới 0,1 giây là "chuẩn" (mạnh gấp 6 lần kéo trật, rẻ thể lực, nạp bùa, cộng
+  dồn tới gấp đôi), dưới 0,2 giây là "được"; mỗi nhịp chỉ tính một lần kéo tốt. Hai lần kéo cách nhau dưới 60 ms bị bỏ.
+- Cả đội cùng chuẩn hai nhịp liền thì dây giật thêm 0,25 m ("đồng lòng").
+- Bùa: trâu thần (kéo hộ 4 giây), đóng băng và vỏ chuối (đội kia hết kéo), mất trọng lực (đội kia kéo còn 35%),
+  khổng lồ (người tung khoẻ gấp đôi), bùa lú (đội kia kéo ngược). Đội đang thua nạp bùa nhanh hơn.
+- Khăn qua vạch 5 m là thắng; hết 70 giây thì khăn ở bên nào bên đó thắng. 15 giây cuối mọi lần kéo mạnh gấp rưỡi.
+- Người chơi tự khai giờ bấm nên sửa code vẫn bấm "chuẩn" mãi được; server chỉ chặn tốc độ bấm và độ lùi giờ.

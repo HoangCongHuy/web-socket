@@ -2,5 +2,6 @@
 // To add a game, write a module with the hooks described in ../core/room.js and list it here.
 
 import choBoVeQue from './cho-bo-ve-que.js';
+import keoCo from './keo-co.js';
 
-export const GAMES = { [choBoVeQue.id]: choBoVeQue };
+export const GAMES = { [choBoVeQue.id]: choBoVeQue, [keoCo.id]: keoCo };
