@@ -1,0 +1,153 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  image:
+    name: Docker image
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.ref.outputs.image }}@${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: ref
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.ref.outputs.image }}
+          tags: |
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          # npm ci runs on the build platform (ws is pure JS), so no QEMU is needed; the server is arm64.
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Runs only once the repository variable DEPLOY_HOST is set.
+  # Needs secrets DEPLOY_USER and DEPLOY_SSH_KEY; optional variable DEPLOY_PATH (default game-server).
+  # Same VPS as tet2027: nginx there forwards wss://tet2027.site/ws/ to 127.0.0.1:8020.
+  # Optional overrides (ALLOWED_ORIGINS, MAX_CONNECTIONS, GAMES_PORT) go in a .env next to docker-compose.yml.
+  deploy:
+    name: Deploy
+    needs: image
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: appleboy/scp-action@v1
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          source: docker-compose.yml
+          target: ${{ vars.DEPLOY_PATH || 'game-server' }}
+      - uses: appleboy/ssh-action@v1
+        env:
+          GAMES_IMAGE: ${{ needs.image.outputs.ref }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_DIR: ${{ vars.DEPLOY_PATH || 'game-server' }}
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          envs: GAMES_IMAGE,GHCR_USER,GHCR_TOKEN,APP_DIR
+          script: |
+            set -e
+            cd "$APP_DIR"
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            export GAMES_IMAGE
+            docker compose pull
+            # --wait returns once the HEALTHCHECK (/up) passes, and fails the job if it never does.
+            docker compose up -d --no-build --remove-orphans --wait --wait-timeout 120
+            docker logout ghcr.io
+            docker image prune -f
+
+  # Sends the outcome of a push to main to Telegram, success or failure.
+  # Needs secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID; without them it does nothing.
+  notify:
+    name: Telegram
+    needs: [test, image, deploy]
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEST: ${{ needs.test.result }}
+          IMAGE: ${{ needs.image.result }}
+          DEPLOY: ${{ needs.deploy.result }}
+          COMMIT: ${{ github.event.head_commit.message }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram secrets are not set, skipping."; exit 0
+          fi
+          if [ "$DEPLOY" = success ]; then
+            status="✅ Game server deploy thành công: wss://tet2027.site/ws/"
+          elif [ "$TEST" = failure ] || [ "$IMAGE" = failure ] || [ "$DEPLOY" = failure ]; then
+            status="❌ Game server deploy thất bại (test: $TEST, image: $IMAGE, deploy: $DEPLOY)"
+          elif [ "$TEST" = cancelled ] || [ "$IMAGE" = cancelled ] || [ "$DEPLOY" = cancelled ]; then
+            status="⚠️ Game server deploy bị huỷ"
+          else
+            echo "Deploy did not run (DEPLOY_HOST unset?), nothing to report."; exit 0
+          fi
+          text="$status
+          Commit: ${GITHUB_SHA::7} · ${COMMIT%%$'\n'*}
+          Bởi: $ACTOR
+          Chi tiết: $RUN_URL"
+          curl -sS --fail-with-body \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${text}" \
+            -d disable_web_page_preview=true

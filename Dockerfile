@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 #   docker build -t game-server .
-FROM node:22-alpine AS deps
+# Dependencies are pure JS (ws only), so install them natively on the build platform:
+# a multi-arch build (the VPS is arm64) then needs no QEMU.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev

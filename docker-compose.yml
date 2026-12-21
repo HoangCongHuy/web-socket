@@ -1,6 +1,7 @@
 #   docker compose up -d --build
 services:
   games:
+    # Local: `docker compose up -d --build`. On the server the deploy job sets GAMES_IMAGE.
     image: ${GAMES_IMAGE:-game-server:local}
     build: .
     ports:
