@@ -5,6 +5,8 @@
 //     id: 'cho-bo-ve-que',
 //     minPlayers: 1, maxPlayers: 8,
 //     lobbySeconds: 15,          // from the first player's arrival to the start
+//     hostStarts: true,          // optional: a private room has no clock, it waits for its host's 'go'
+//     uniqueNames: true,         // optional: no two players of a room share a name, the nameless are 'Khách 1', …
 //     countdownMs: 5000,         // from 'start' to the game's time 0
 //     tickHz: 12,
 //     profile(raw) → object      // a player's cleaned-up profile
@@ -18,6 +20,8 @@
 //     }
 //   }
 
+import { uniqueName } from './protocol.js';
+
 let nextRoom = 1;
 
 export class Room {
@@ -29,6 +33,7 @@ export class Room {
     this.players = [];
     this.phase = 'lobby';            // lobby | playing | closed
     this.onClose = onClose;
+    this.busy = () => false;         // is this private room's last round still being played? set by Rooms
     this.now = now;
     this.startsAt = 0;               // lobby: when the game starts (ms)
     this.zero = 0;                   // playing: the server clock at game time 0 (ms)
@@ -38,6 +43,12 @@ export class Room {
 
   get open() { return this.phase === 'lobby' && this.players.length < this.game.maxPlayers; }
 
+  /** No clock in the lobby: only the host starts the game. */
+  get waits() { return this.private && Boolean(this.game.hostStarts); }
+
+  /** Whoever hosted this room's last round, else the one who has been here longest. */
+  get host() { return this.players.find((p) => p.hosts === this.key) || this.players[0]; }
+
   /** Game time in seconds. */
   time() { return (this.now() - this.zero) / 1000; }
 
@@ -45,13 +56,28 @@ export class Room {
     if (!this.open) return false;
     player.room = this;
     this.players.push(player);
+    this.rename(player);
     if (this.players.length === 1) {
-      this.startsAt = this.now() + this.game.lobbySeconds * 1000;
+      this.startsAt = this.waits ? Infinity : this.now() + this.game.lobbySeconds * 1000;
       this.timer = setInterval(() => this.lobbyTick(), 250);
     }
-    if (this.players.length >= this.game.maxPlayers) this.startsAt = Math.min(this.startsAt, this.now() + 3000);
+    if (this.players.length >= this.game.maxPlayers && !this.waits) this.startsAt = Math.min(this.startsAt, this.now() + 3000);
     this.sendLobby();
     return true;
+  }
+
+  /** A player who joins the lobby they are already in only changes their name or profile. */
+  update(player, key, name, profile) {
+    if (this.phase !== 'lobby' || this.key !== key) return false;
+    player.name = name;
+    player.profile = profile;
+    this.rename(player);
+    this.sendLobby();
+    return true;
+  }
+
+  rename(player) {
+    if (this.game.uniqueNames) player.name = uniqueName(player.name, this.players.filter((p) => p !== player).map((p) => p.name));
   }
 
   remove(player) {
@@ -68,19 +94,21 @@ export class Room {
   }
 
   /** A player asks to start now. */
-  go() {
+  go(player) {
+    if (this.waits && player !== this.host) return;
     if (this.phase === 'lobby' && this.players.length >= this.game.minPlayers) this.startsAt = Math.min(this.startsAt, this.now());
   }
 
   lobbyTick() {
     if (this.phase !== 'lobby') return;
     if (this.now() < this.startsAt) return;
-    if (this.players.length < this.game.minPlayers) { this.startsAt = this.now() + this.game.lobbySeconds * 1000; this.sendLobby(); return; }
+    if (this.players.length < this.game.minPlayers) { this.startsAt = this.waits ? Infinity : this.now() + this.game.lobbySeconds * 1000; this.sendLobby(); return; }
     this.begin();
   }
 
   begin() {
     clearInterval(this.timer);
+    if (this.private) this.host.hosts = this.key;      // still the host when the friends come back for another round
     this.phase = 'playing';
     this.zero = this.now() + this.game.countdownMs;
     this.play = this.game.create(this);
@@ -124,7 +152,7 @@ export class Room {
   roster() { return this.players.map((p) => ({ id: p.id, name: p.name, profile: p.profile })); }
 
   sendLobby() {
-    this.broadcast({ t: 'lobby', room: this.key, private: this.private, players: this.roster(), in: Math.max(0, Math.ceil((this.startsAt - this.now()) / 1000)), max: this.game.maxPlayers });
+    this.broadcast({ t: 'lobby', room: this.key, private: this.private, players: this.roster(), host: this.host.id, busy: this.busy(), in: this.startsAt === Infinity ? null : Math.max(0, Math.ceil((this.startsAt - this.now()) / 1000)), max: this.game.maxPlayers });
   }
 
   broadcast(msg, except = null) {
@@ -152,10 +180,17 @@ export class Rooms {
     if (!room) {
       // A private room that is already racing: its link now opens the next round's lobby.
       if (this.rooms.size >= this.maxRooms) return null;
-      room = new Room(game, key, Boolean(key), (closed) => this.rooms.delete(closed), this.now);
+      room = new Room(game, key, Boolean(key), (closed) => this.closed(closed), this.now);
+      if (key) room.busy = () => [...this.rooms].some((r) => r.game === game && r.key === key && r.phase === 'playing');
       this.rooms.add(room);
     }
     return room.add(player) ? room : null;
+  }
+
+  /** Forgets a closed room, and tells the friends waiting for its round to end. */
+  closed(room) {
+    this.rooms.delete(room);
+    if (room.private) for (const r of this.rooms) if (r.game === room.game && r.key === room.key && r.phase === 'lobby') r.sendLobby();
   }
 
   stats() {

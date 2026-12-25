@@ -10,7 +10,8 @@
     "dev": "node --watch src/server.js",
     "test": "node --test",
     "sync-track": "cp ${TET2027_DIR:-../tet2027}/public/games/cho-bo-ve-que/track.json tracks/cho-bo-ve-que.json",
-    "sync-keo-co": "cp ${TET2027_DIR:-../tet2027}/public/games/keo-co/sim.js src/games/keo-co/sim.js"
+    "sync-keo-co": "cp ${TET2027_DIR:-../tet2027}/public/games/keo-co/sim.js src/games/keo-co/sim.js",
+    "sync-lia-lon": "cp ${TET2027_DIR:-../tet2027}/public/games/lia-lon/sim.js ${TET2027_DIR:-../tet2027}/public/games/lia-lon/config.js src/games/lia-lon/"
   },
   "dependencies": {
     "ws": "^8.18.0"

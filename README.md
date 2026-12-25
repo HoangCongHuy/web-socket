@@ -5,7 +5,7 @@ một tiến trình, phòng chơi giữ trong RAM, không lưu gì xuống đĩa
 
 - **Lõi** (`src/core/`, `src/server.js`): kết nối, phòng chơi, ghép phòng, phòng chờ, đồng hồ, kết quả. Không biết gì về game.
 - **Mỗi game là một mô-đun** trong `src/games/`, khai báo ở `src/games/index.js`. Địa chỉ socket là `/ws/<id game>`.
-- Hiện có: `cho-bo-ve-que` (đua xe chở bồ về quê), `keo-co` (kéo co Đội Đào với Đội Mai).
+- Hiện có: `cho-bo-ve-que` (đua xe chở bồ về quê), `keo-co` (kéo co Đội Đào với Đội Mai), `lia-lon` (lia dép đổ lon, 4 đứa một sân).
 
 ## Chạy
 
@@ -44,7 +44,8 @@ giống nhau, nếu không đèn và vạch đích lệch nhau giữa trình duy
 
 Tương tự, `src/games/keo-co/sim.js` (luật kéo co) là bản sao của `public/games/keo-co/sim.js` bên `tet2027`: trình duyệt
 chạy file đó khi chơi với máy, server chạy bản sao khi chơi online. Sửa luật thì sửa bên trang web, chạy
-`npm run sync-keo-co` rồi dựng lại image; `npm test` báo lỗi khi hai file khác nhau.
+`npm run sync-keo-co` rồi dựng lại image; `npm test` báo lỗi khi hai file khác nhau. `src/games/lia-lon/sim.js` và
+`config.js` cũng vậy, với `npm run sync-lia-lon`.
 
 ## Giao thức chung
 
@@ -53,11 +54,11 @@ Mỗi tin nhắn là một đối tượng JSON, trường `t` là loại tin. T
 | Hướng | Tin | Ý nghĩa |
 | --- | --- | --- |
 | → server | `{ t:'join', name, room?, profile? }` | Vào phòng chờ. Có `room` thì vào phòng riêng mang khóa đó (lấy từ link mời), không có thì được ghép vào một phòng chung đang mở. `profile` là phần riêng của game |
-| → server | `{ t:'go' }` | Xuất phát luôn, không chờ hết giờ phòng chờ |
+| → server | `{ t:'go' }` | Xuất phát luôn, không chờ hết giờ phòng chờ. Phòng riêng của game có `hostStarts` chỉ nhận từ chủ phòng |
 | → server | `{ t:'leave' }` | Rời phòng, giữ kết nối |
 | → server | `{ t:'ping', c }` | Đồng bộ đồng hồ; server trả `{ t:'pong', c, now }` |
 | ← server | `{ t:'welcome', id, game }` | Ngay khi nối |
-| ← server | `{ t:'lobby', room, private, players, in, max }` | Mỗi khi phòng chờ thay đổi; `in` là số giây còn lại |
+| ← server | `{ t:'lobby', room, private, players, host, busy, in, max }` | Mỗi khi phòng chờ thay đổi; `host` là id chủ phòng; `busy`: trận trước của phòng riêng này còn đang chạy; `in` là số giây còn lại, `null` là đang chờ chủ phòng bấm bắt đầu |
 | ← server | `{ t:'start', at, players, you, ... }` | Bắt đầu; `at` là giờ server (ms) ứng với thời điểm 0 của game |
 | ← server | `{ t:'left', id }` | Có người rời giữa chừng |
 | ← server | `{ t:'result', ... }` | Phòng kết thúc; muốn chơi tiếp thì `join` lại |
@@ -67,6 +68,9 @@ Mọi tin khác được chuyển cho mô-đun game của phòng.
 
 Vòng đời một phòng: người đầu tiên vào thì bắt đầu đếm `lobbySeconds`; phòng đầy thì còn 3 giây; hết giờ
 (hoặc có người bấm `go`) thì gửi `start`, đếm ngược `countdownMs` rồi game chạy; game báo xong thì gửi `result` và đóng phòng.
+Game đặt `hostStarts: true` (hiện là `lia-lon`) thì phòng riêng không đếm giờ, kể cả khi đầy: chỉ chủ phòng bấm `go` mới bắt đầu.
+Chủ phòng là người vào đầu tiên, rời đi thì tới người vào kế tiếp; đấu lại cùng phòng thì chủ cũ vẫn là chủ. Gửi lại `join` với
+cùng khóa phòng khi đang chờ chỉ đổi tên và `profile`, không mất chỗ.
 
 ## Thêm một game mới
 
@@ -77,6 +81,8 @@ export default {
   id: 'o-an-quan',
   minPlayers: 2, maxPlayers: 8,
   lobbySeconds: 15,        // từ lúc người đầu tiên vào đến lúc bắt đầu
+  hostStarts: true,        // tùy chọn: phòng riêng chờ chủ phòng bấm bắt đầu, không đếm giờ
+  uniqueNames: true,       // tùy chọn: trong phòng không ai trùng tên (huy, huy 2), chưa đặt tên thì là Khách 1, Khách 2…
   countdownMs: 3000,       // từ tin 'start' đến thời điểm 0 của game
   tickHz: 15,
   profile(raw) { return { team: raw?.team === 'b' ? 'b' : 'a' }; },   // làm sạch dữ liệu người chơi gửi lên
@@ -146,3 +152,21 @@ Luật chính (`RULES`, `SKILLS` trong `sim.js`):
   khổng lồ (người tung khoẻ gấp đôi), bùa lú (đội kia kéo ngược). Đội đang thua nạp bùa nhanh hơn.
 - Khăn qua vạch 5 m là thắng; hết 70 giây thì khăn ở bên nào bên đó thắng. 15 giây cuối mọi lần kéo mạnh gấp rưỡi.
 - Người chơi tự khai giờ bấm nên sửa code vẫn bấm "chuẩn" mãi được; server chỉ chặn tốc độ bấm và độ lùi giờ.
+
+## Lia lon `lia-lon`
+
+Bốn đứa một sân, thiếu người thì máy chơi thay, vào phòng một mình vẫn chơi được. Server chơi cả trận bằng
+`src/games/lia-lon/sim.js` (60 bước mỗi giây): trình duyệt chỉ gửi cần điều khiển và nút bấm, nên không tự khai được vị
+trí, điểm hay cú ném. Một trận thắng 2 hiệp (`online_wins` trong `config.js`), mỗi hiệp 75 giây.
+
+| Hướng | Tin | Ý nghĩa |
+| --- | --- | --- |
+| → server | `join.profile = { kid }` | Chọn đứa nào: 0 Tèo, 1 Bi, 2 Tí, 3 Lan, `-1` ai cũng được. Trùng thì người vào trước được, người sau nhận đứa còn trống |
+| → server | `{ t:'in', n, x, y, a }` | 30 lần mỗi giây: cần điều khiển (−1..1 mỗi chiều) và nút (0/1). Mỗi tin dùng cho 2 bước; `n` tăng dần từ 1 |
+| ← server | `start: { kids:[{ id, name, bot }], wins }` | Ai chơi đứa nào (theo thứ tự 0–3); máy có id âm |
+| ← server | `{ t:'snap', at, a, s, c, k, ev }` | 30 lần mỗi giây, khoảng 1 KB. `a`: tin `n` cuối đã dùng của từng đứa (7,5 là mới dùng nửa tin 8); `s`, `c`, `k`: hiệp, lon, bốn đứa, thứ tự ghi ở `packState()` trong `sim.js`; `ev`: tiếng động và chữ bật lên |
+| ← server | `result: { winner, rows:[{ id, name, kid, bot, wins, total }] }` | `winner` là số của đứa vô địch; `total` là tổng phạt |
+
+- Trình duyệt chạy trước phần của đứa mình bằng đúng bộ luật này để bấm là chạy ngay, rồi sửa lại theo từng `snap`
+  (`mirror.js` bên `tet2027`). Những đứa khác hiện chậm khoảng 75 ms cộng độ trễ mạng.
+- Im lặng quá 3 giây (tắt màn hình, rớt mạng) thì máy chơi hộ tới khi có tin lại; rời phòng thì máy chơi thay tới hết trận.

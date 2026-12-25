@@ -11,7 +11,9 @@
 //
 // Server → client
 //   { t: 'welcome', id, game }             once, on connecting
-//   { t: 'lobby', room, private, players: [{ id, name, profile }], in }   `in` seconds until the start
+//   { t: 'lobby', room, private, players: [{ id, name, profile }], host, busy, in }   `in` seconds until the start;
+//                                          null: the room waits for `host` (a player's id) to send 'go';
+//                                          `busy`: an earlier round of this private room is still being played
 //   { t: 'start', at, players, you, ...game }   `at` is the server's clock (ms) when the game's time is 0
 //   { t: 'left', id }
 //   { t: 'result', ...game }               the room is over; join again for another round
@@ -30,6 +32,18 @@ export function cleanName(value, fallback = 'Bạn') {
   if (typeof value !== 'string') return fallback;
   const text = [...value.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim()];
   return text.slice(0, LIMITS.nameLength).join('') || fallback;
+}
+
+export const GUEST = 'Khách';
+
+/** `name`, numbered when somebody in `taken` already has it: 'huy' → 'huy 2'. A guest always gets a number. */
+export function uniqueName(name, taken) {
+  const used = new Set(taken.map((t) => t.toLowerCase())), guest = name === GUEST;
+  if (!guest && !used.has(name.toLowerCase())) return name;
+  for (let n = guest ? 1 : 2; ; n++) {
+    const tail = ` ${n}`, text = [...name].slice(0, LIMITS.nameLength - tail.length).join('').trimEnd() + tail;
+    if (!used.has(text.toLowerCase())) return text;
+  }
 }
 
 /** A private room's key, or '' for a public room. */

@@ -3,7 +3,7 @@
 
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
-import { LIMITS, cleanName, cleanRoomKey } from './core/protocol.js';
+import { GUEST, LIMITS, cleanName, cleanRoomKey } from './core/protocol.js';
 import { Rooms } from './core/room.js';
 import { GAMES } from './games/index.js';
 
@@ -68,13 +68,14 @@ export function startServer({
           player.send({ t: 'pong', c: typeof msg.c === 'number' ? msg.c : 0, now });
           break;
         case 'join': {
+          const name = cleanName(msg.name, game.uniqueNames ? GUEST : undefined), profile = game.profile(msg.profile), key = cleanRoomKey(msg.room);
+          if (player.room?.update(player, key, name, profile)) break;
           if (player.room) player.room.remove(player);
-          player.name = cleanName(msg.name);
-          player.profile = game.profile(msg.profile);
-          if (!rooms.join(player, game, cleanRoomKey(msg.room))) player.send({ t: 'error', code: 'full', message: 'Máy chủ đang đầy, thử lại sau ít phút.' });
+          Object.assign(player, { name, profile });
+          if (!rooms.join(player, game, key)) player.send({ t: 'error', code: 'full', message: 'Máy chủ đang đầy, thử lại sau ít phút.' });
           break;
         }
-        case 'go': player.room?.go(); break;
+        case 'go': player.room?.go(player); break;
         case 'leave': player.room?.remove(player); break;
         default: player.room?.message(player, msg);
       }
